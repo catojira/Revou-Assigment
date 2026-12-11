@@ -4,7 +4,8 @@
 
 BEGIN;
 
-INSERT INTO users (first_name, last_name, email, password, phone)
+-- Dummy placeholders for schema/demo data only; never use as real credentials.
+INSERT INTO users (first_name, last_name, email, password_hash, phone)
 VALUES
     ('Alya', 'Pratama', 'alya.pratama@example.test', 'revou-assigment-01', '+62-812-0000-0101'),
     ('Bima', 'Santoso', 'bima.santoso@example.test', 'revou-assigment-02', '+62-812-0000-0102'),
@@ -13,7 +14,6 @@ VALUES
 ON CONFLICT (email) DO UPDATE SET
     first_name = EXCLUDED.first_name,
     last_name = EXCLUDED.last_name,
-    password = EXCLUDED.password,
     phone = EXCLUDED.phone;
 
 INSERT INTO categories (name, description)
