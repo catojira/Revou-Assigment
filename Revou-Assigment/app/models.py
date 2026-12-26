@@ -1,9 +1,11 @@
 from app import db
 
+ID_TYPE = db.BigInteger().with_variant(db.Integer, "sqlite")
+
 order_items = db.Table(
     "order_items",
-    db.Column("order_id", db.BigInteger, db.ForeignKey("orders.order_id", ondelete="CASCADE"), primary_key=True),
-    db.Column("product_id", db.BigInteger, db.ForeignKey("products.product_id", ondelete="RESTRICT"), primary_key=True),
+    db.Column("order_id", ID_TYPE, db.ForeignKey("orders.order_id", ondelete="CASCADE"), primary_key=True),
+    db.Column("product_id", ID_TYPE, db.ForeignKey("products.product_id", ondelete="RESTRICT"), primary_key=True),
     db.Column("quantity", db.Integer, nullable=False),
     db.Column("unit_price", db.Numeric(12, 2), nullable=False),
     db.CheckConstraint("quantity > 0", name="order_items_quantity_check"),
@@ -15,7 +17,7 @@ order_items = db.Table(
 class User(db.Model):
     __tablename__ = "users"
 
-    id = db.Column("user_id", db.BigInteger, primary_key=True)
+    id = db.Column("user_id", ID_TYPE, primary_key=True)
     first_name = db.Column(db.String(80), nullable=False)
     last_name = db.Column(db.String(80), nullable=False)
     username = db.Column(db.String(80), nullable=False, unique=True)
@@ -27,22 +29,34 @@ class User(db.Model):
     orders = db.relationship("Order", back_populates="user")
     __table_args__ = (db.CheckConstraint("email = LOWER(email)", name="users_email_lowercase"),)
 
+    def to_dict(self):
+        return {"id": self.id, "first_name": self.first_name, "last_name": self.last_name,
+                "username": self.username, "email": self.email, "phone": self.phone,
+                "role": self.role, "created_at": self.created_at.isoformat() if self.created_at else None}
+
 
 class Category(db.Model):
     __tablename__ = "categories"
 
-    category_id = db.Column(db.BigInteger, primary_key=True)
+    category_id = db.Column(ID_TYPE, primary_key=True)
     name = db.Column(db.String(100), nullable=False, unique=True)
     description = db.Column(db.Text)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     products = db.relationship("Product", back_populates="category")
 
+    def to_dict(self, include_products=False):
+        data = {"id": self.category_id, "name": self.name, "description": self.description,
+                "created_at": self.created_at.isoformat() if self.created_at else None}
+        if include_products:
+            data["products"] = [product.to_dict() for product in self.products]
+        return data
+
 
 class Product(db.Model):
     __tablename__ = "products"
 
-    product_id = db.Column(db.BigInteger, primary_key=True)
-    category_id = db.Column(db.BigInteger, db.ForeignKey("categories.category_id", onupdate="CASCADE", ondelete="RESTRICT"), nullable=False)
+    product_id = db.Column(ID_TYPE, primary_key=True)
+    category_id = db.Column(ID_TYPE, db.ForeignKey("categories.category_id", onupdate="CASCADE", ondelete="RESTRICT"), nullable=False)
     sku = db.Column(db.String(40), nullable=False, unique=True)
     name = db.Column(db.String(160), nullable=False)
     description = db.Column(db.Text)
@@ -59,13 +73,22 @@ class Product(db.Model):
         db.Index("products_category_id_idx", "category_id"),
     )
 
+    def to_dict(self, include_category=False):
+        data = {"id": self.product_id, "category_id": self.category_id, "sku": self.sku,
+                "name": self.name, "description": self.description, "price": float(self.price),
+                "stock_quantity": self.stock_quantity, "is_active": self.is_active,
+                "created_at": self.created_at.isoformat() if self.created_at else None}
+        if include_category and self.category:
+            data["category"] = {"id": self.category.category_id, "name": self.category.name}
+        return data
+
 
 class Order(db.Model):
     __tablename__ = "orders"
 
-    order_id = db.Column(db.BigInteger, primary_key=True)
+    order_id = db.Column(ID_TYPE, primary_key=True)
     order_number = db.Column(db.String(30), nullable=False, unique=True)
-    user_id = db.Column(db.BigInteger, db.ForeignKey("users.user_id", onupdate="CASCADE", ondelete="RESTRICT"), nullable=False)
+    user_id = db.Column(ID_TYPE, db.ForeignKey("users.user_id", onupdate="CASCADE", ondelete="RESTRICT"), nullable=False)
     status = db.Column(db.String(20), nullable=False, default="pending")
     shipping_address = db.Column(db.Text, nullable=False)
     ordered_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
@@ -79,6 +102,20 @@ class Order(db.Model):
         db.Index("orders_user_id_idx", "user_id"),
         db.Index("orders_ordered_at_idx", db.text("ordered_at DESC")),
     )
+
+    def to_dict(self, include_items=False):
+        data = {"id": self.order_id, "order_number": self.order_number, "user_id": self.user_id,
+                "status": self.status, "shipping_address": self.shipping_address,
+                "ordered_at": self.ordered_at.isoformat() if self.ordered_at else None}
+        if include_items:
+            data["items"] = [{"product_id": product.product_id, "sku": product.sku,
+                              "name": product.name, "quantity": quantity,
+                              "unit_price": float(unit_price)}
+                             for product, quantity, unit_price in db.session.query(
+                                 Product, order_items.c.quantity, order_items.c.unit_price
+                             ).join(order_items, Product.product_id == order_items.c.product_id)
+                              .filter(order_items.c.order_id == self.order_id).all()]
+        return data
 
 
 def set_password(user, raw_password):

@@ -6,6 +6,11 @@ from app.models import User, set_password
 users_bp = Blueprint("users", __name__)
 
 
+@users_bp.post("/users")
+def create_user():
+    return register_user()
+
+
 @users_bp.post("/users/register")
 def register_user():
     data = request.get_json(silent=True) or {}

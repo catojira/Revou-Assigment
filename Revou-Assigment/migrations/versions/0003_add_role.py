@@ -13,11 +13,13 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column(
-        "users",
-        sa.Column("role", sa.String(length=30), server_default="customer", nullable=False),
-    )
-    op.alter_column("users", "role", server_default=None)
+    columns = {column["name"] for column in sa.inspect(op.get_bind()).get_columns("users")}
+    if "role" not in columns:
+        op.add_column(
+            "users",
+            sa.Column("role", sa.String(length=30), server_default="customer", nullable=False),
+        )
+        op.alter_column("users", "role", server_default=None)
 
 
 def downgrade():
